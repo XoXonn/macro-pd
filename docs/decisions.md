@@ -56,7 +56,65 @@ Best: unemployment now + the prime rate's 4-quarter average from a year earlier,
 **Slow search, triples:** 2,442,500 models in 56 minutes (1.4 ms each), and 354,072 pass the filters.
 Best: unemployment now + the prime rate from a year earlier + VIX's 4-quarter average, adjusted R² 0.834, t 20.1, 10.3 and 8.1. All of the top 10 follow the same pattern: unemployment now, a short-term rate (prime or 3-month) from 2 to 4 quarters earlier, and VIX's 4-quarter average. The best 1,000 of each search are saved in `results/`, so the searches don't have to be rerun.
 
+## Lesson 3: checking the best models (2026-11-28)
+
+**Shortlist: the top 10 models of each size, 20 in all** (`src/macro_pd/validate.py`, results in `results/validation.csv`).
+Each top 10 is one family: the same variables at different lags and forms. Checking 10 shows whether a result holds across the family or only for one member.
+
+**Classical assumption tests, on the 1987–2019 errors:**
+- VIF at most 1.25, under both the usual cutoff of 5 and the strict one of 2.5. One candidate per group already kept overlapping variables apart. A strict cutoff suits this project: 132 quarters is little data, and stress scenarios move the variables in combinations history hasn't shown.
+- Breusch–Pagan: 19 of 20 pass (p > 0.05). One pair fails at p = 0.04.
+- Jarque–Bera: all 20 pass.
+- Durbin–Watson: 0.17 to 0.38 in every model (rule: near 2). The errors are strongly autocorrelated: for the best pair, one quarter's error is 0.9 correlated with the next, because losses move slowly.
+
+**Newey–West t-stats (4 lags) for significance.**
+The usual t-stats treat each of the 132 quarters as new information, so at 0.9 correlation they're far too confident. For the best pair, t falls from 19.1 and 10.6 to 9.3 and 6.2, and stays above 5 when 12 quarters of correlation are allowed (7.2 and 5.4). Every variable in all 20 models stays significant (smallest t 3.6). Newey–West also covers the one failed Breusch–Pagan.
+
+**Out-of-time test: fit on 1987–2019, predict 2020Q1–2026Q2, score with MAPE.**
+
+| MAPE | 1987–2019 (training) | 2020Q1–2026Q2 | 2022Q1–2026Q2 |
+|---|---|---|---|
+| Best pair | 21.8% | 84.0% | 20.3% |
+| Best triple | 17.4% | 106.8% | 23.2% |
+
+- 2020–21 is 83% of the pair's test error. In 2020Q2 unemployment averaged 13% and the model predicted 5.33% against an actual 0.55%. Stimulus checks, extra unemployment benefits and loan payment pauses broke the usual link between job losses and loan losses. Any model built on 1987–2019 makes this mistake. Banks' CECL models, also built on history, called for big losses too: the big banks built large reserves in early 2020 and released most of them in 2021. Banks handle cases like this with adjustments outside the model (qualitative factors under CECL, post-model adjustments under IFRS 9).
+- 2022 onward is also scored on its own, because most pandemic support had ended by the end of 2021. There the pair misses by 20% on average, about the same as on its training years (22%), so there's no sign of overfitting.
+- Losses rose from 0.19% (2021Q4) to 0.68% (2024Q3). The model saw the rise coming but about a year late, since it uses the prime rate from a year earlier: it was too low 10 quarters in a row (2022Q4 to 2025Q1). Since 2024Q4 it has been within 0.08 points of the actual rate.
+
+**Champion: the best pair, unemployment now + the prime rate's 4-quarter average from a year earlier. Challenger: the best triple, which adds VIX.**
+VIX improves the fit on 1987–2019 but worsens both test scores. It spiked in 2020Q1 (82.7) and 2025Q2 (52.3) without losses following, as after 1987. Within the pairs, the champion is the one with the best training fit. Their test scores differ mostly through one episode (shorter rate lags caught the 2022 rise sooner; the best scores 14.2% from 2022), and choosing by test score would make the test part of the training. The test made one decision, pairs over triples, so its scores are slightly optimistic. The challenger stays for the scenarios lesson, to show how much the choice of model changes the stress losses.
+
+**Tried, not adopted:**
+- Last quarter's loss rate as an extra input, the usual fix when errors carry over. It removes most of the carry-over (Durbin–Watson 1.62), but in our pair it takes over unemployment's role: unemployment's coefficient drops to −0.006 (t −0.4). In a pair search with it built in, the best models miss by 31% or more from 2022, against 20%. A model where unemployment barely matters can't turn a stress scenario into losses.
+- Spreads as candidates (Baa − 10-year and 10-year − 3-month). The best spread pair fits worse (adjusted R² 0.70 vs 0.76) and misses by 30–56% from 2022.
+
+**Stable with more data.** Refitted on 1987–2025 without 2020–21 (148 quarters), the champion barely moves: unemployment 0.286 → 0.278, prime rate 0.101 → 0.099, Newey–West t 9.6 and 6.7. The relationship held over four years the model never saw, so the scenarios lesson can use this refit.
+
+## Lesson 4: the fast search (2026-11-28)
+
+**Same models and filters as the slow search, fitted in batches with numpy** (`fast_search` in `src/macro_pd/search.py`).
+OLS is β = (XᵀX)⁻¹Xᵀy, and every model's XᵀX is a small piece of one 273 × 273 table: ZᵀZ for the intercept and all 272 candidates. That table is computed once. The search cuts out each model's piece, fits 100,000 models per numpy call, and keeps only the best 1,000 as it goes, so memory stays flat (about 330 MB at 4 variables).
+
+| Variables | Models | Slow (statsmodels) | Fast (numpy) |
+|---|---|---|---|
+| 2 | 33,370 | 42 s | 0.1 s |
+| 3 | 2,442,500 | 56 min | 2 s |
+| 4 | 118,839,625 | about 2 days (estimated) | about 2 min |
+
+**Identical results.** For 2 and 3 variables, the fast search returns the same top 1,000 as the slow one, in the same order, and adjusted R² agrees to about 12 decimal places.
+
+**Best number of variables: 2.** More variables fit the training years better but do worse on the exam (best model of each size):
+
+| Variables | MAPE 1987–2019 | MAPE 2020Q1–2026Q2 | MAPE 2022Q1–2026Q2 |
+|---|---|---|---|
+| 2 | 21.8% | 84.0% | 20.3% |
+| 3 | 17.4% | 106.8% | 23.2% |
+| 4 | 13.8% | 106.5% | 22.9% |
+
+Across each top 10, the pairs score 83–85% and 14–20%, against 101–107% and 19–27% for 3 and 4 variables. The extra variables (VIX, then 2-year stock price growth) are market measures that swung in 2020 and 2025 without losses following. Out of 119 million models, the best forecaster has two variables, and the champion stays the best pair.
+
 ## Watch for later
 
-- 2020: unemployment averaged 13% in Q2 and VIX hit 82.7, but charge-offs stayed around 0.5% and then fell. Expect models to over-predict 2020–21 in the out-of-time test.
-- t-stats near 19 are inflated: losses move slowly, so errors are correlated from quarter to quarter. Check in Lesson 3 (Durbin-Watson), and consider Newey-West standard errors.
+- Shorter rate lags did better from 2022 on (14% vs 20%). One rate-hiking cycle isn't enough to tell whether the rate effect really comes sooner.
+- In recessions the Fed usually cuts rates, and the model links lower past rates to lower losses. Check what that does to the severely adverse projection in the scenarios lesson.
+- Version 2: separate models per loan type (credit cards, business loans, commercial real estate, mortgages), as the Fed does. FRED has a charge-off rate for each.

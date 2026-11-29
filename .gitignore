@@ -8,3 +8,6 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Notes for Claude Code (local only)
+CLAUDE.md
