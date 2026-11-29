@@ -103,6 +103,12 @@ OLS is β = (XᵀX)⁻¹Xᵀy, and every model's XᵀX is a small piece of one 2
 
 **Identical results.** For 2 and 3 variables, the fast search returns the same top 1,000 as the slow one, in the same order, and adjusted R² agrees to about 12 decimal places.
 
+**Tests** (`uv run pytest`, about 12 seconds, no saved files needed).
+- 500 random models each for 2, 3 and 4 variables, fitted with `fit_batch` and with statsmodels: coefficients, t and adjusted R² agree.
+- Both searches run live on every 8th candidate (34 of 272) for 2 and 3 variables: the same number of models and of passes, and the same top models in the same order.
+
+A formula bug breaks every model, so random samples catch it as well as all 119 million would, and the slow search on all candidates would take an hour per test run. The first test alone isn't enough: on its first run the suite caught a bug in the search loop (a function used a variable that only existed when `search.py` was run directly, so earlier results were right only by luck), and only the search test could see it. Breaking adjusted R² on purpose (n − 1 → n) fails all 5 tests, and the loop bug fails the 2 search tests. An earlier version compared against the saved slow results; it was replaced so the tests can't go stale when the data changes.
+
 **Best number of variables: 2.** More variables fit the training years better but do worse on the exam (best model of each size):
 
 | Variables | MAPE 1987–2019 | MAPE 2020Q1–2026Q2 | MAPE 2022Q1–2026Q2 |
