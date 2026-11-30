@@ -1,0 +1,93 @@
+from urllib.request import Request, urlopen
+
+import pandas as pd
+import statsmodels.api as sm
+
+from macro_pd.data import PROCESSED_DIR, RAW_DIR
+from macro_pd.features import make_candidates, make_target
+from macro_pd.search import RESULTS_DIR
+from macro_pd.validate import to_rate
+
+FED_URL = "https://www.federalreserve.gov/supervisionreg/files/2026_Final_{}_Domestic.csv"
+FED_FILES = {
+    "history": "Historic",
+    "baseline": "Supervisory_Baseline",
+    "severe": "Supervisory_Severely_Adverse",
+}
+
+JUMP_OFF = "2025-10-01"
+PANDEMIC = ("2020-01-01", "2021-10-01")
+FED_LOSS_RATE = 6.9
+
+SAME_UNITS = {
+    "Unemployment rate": "unemployment",
+    "3-month Treasury rate": "tbill_3m",
+    "5-year Treasury yield": "treasury_5y",
+    "10-year Treasury yield": "treasury_10y",
+    "Mortgage rate": "mortgage_rate",
+    "Prime rate": "prime_rate",
+    "Market Volatility Index (Level)": "vix",
+}
+
+INDEXES = {
+    "Dow Jones Total Stock Market Index (Level)": "stock_prices",
+    "House Price Index (Level)": "house_prices",
+    "Commercial Real Estate Price Index (Level)": "cre_prices",
+}
+
+def load_fed(name: str) -> pd.DataFrame:
+    path = RAW_DIR / f"fed_2026_{name}.csv"
+    if not path.exists():
+        request = Request(FED_URL.format(FED_FILES[name]), headers={"User-Agent":"macro-pd"})
+        path.write_bytes(urlopen(request).read())
+    df = pd.read_csv(path)
+    df.index = pd.PeriodIndex(df["Date"].str.replace(" ", ""), freq="Q").to_timestamp()
+    return df
+
+def with_scenario(history: pd.DataFrame, name: str) -> pd.DataFrame:
+    path = load_fed(name)
+    jump = load_fed("history").loc[JUMP_OFF]
+    future = pd.DataFrame(index=path.index)
+    for fed_col, col in SAME_UNITS.items():
+        future[col] = path[fed_col]
+    for fed_col, col in INDEXES.items():
+        future[col] = history.loc[JUMP_OFF, col] * path[fed_col] / jump[fed_col]
+    return pd.concat([history.loc[:JUMP_OFF], future])
+
+def refit(cols: list[str], history: pd.DataFrame):
+    y, x = make_target(history), make_candidates(history)
+    train = y.loc["1987-01-01":JUMP_OFF].index
+    train = train[(train < PANDEMIC[0]) | (train > PANDEMIC[1])]
+    return sm.OLS(y.loc[train], sm.add_constant(x.loc[train, cols])).fit()
+
+def project(cols: list[str], history: pd.DataFrame) -> pd.DataFrame:
+    fit = refit(cols, history)
+    out = {}
+    for name in ("baseline", "severe"):
+        x = make_candidates(with_scenario(history, name)).loc["2026-01-01":, cols]
+        out[name] = to_rate(fit.params["const"] + x @ fit.params[cols])
+    return pd.DataFrame(out)
+
+def nine_quarter_loss(rates: pd.Series) -> float:
+    return rates.loc["2026-01-01":"2028-01-01"].sum() / 4
+
+
+
+if __name__ == "__main__":
+    history = pd.read_csv(PROCESSED_DIR / "quarterly.csv", index_col=0, parse_dates=True)
+    models = pd.read_csv(RESULTS_DIR / "validation.csv")
+    models = models[models["k"] <= 4]
+    rows = []
+    for k, model in zip(models["k"], models["models"]):
+        rates = project(model.split(" + "), history)
+        if not rows:
+            print(rates.round(2))
+        loss = {name: nine_quarter_loss(rates[name]) for name in rates}
+        rows.append({"k": k, **loss, "model": model})
+    table = pd.DataFrame(rows)
+    crisis = history["chargeoff_rate"].rolling(9).sum().max() / 4
+    table["vs_fed_pct"] = (table["severe"] / FED_LOSS_RATE - 1) * 100
+    table["vs_2008_pct"] = (table["severe"] / crisis - 1) * 100
+    table.to_csv(RESULTS_DIR / "scenarios.csv", index=False)
+    print(table.round(2).to_string())
+    print(f"Fed, severe, 32 big banks: {FED_LOSS_RATE}% | real 2008 crisis, all banks: {crisis:.1f}%")

@@ -10,7 +10,7 @@ from macro_pd.search import fast_search, fit_batch, naive_search, prepare, varia
 
 def random_models(X, k, n, seed=0):
     """n random models with k candidates, one per group, as column numbers in Z."""
-    rng = np.random.default_rng(seed)  # fixed seed: the same models every run
+    rng = np.random.default_rng(seed)
     groups = {}
     for j, col in enumerate(X.columns, start=1):
         groups.setdefault(VARIABLES[variable_of(col)][0], []).append(j)
@@ -29,7 +29,7 @@ def test_fit_batch_matches_statsmodels(k):
     cols = random_models(X, k, 500)
     beta, t, adj_r2 = fit_batch(cols, *prepare(y, X))
     for i, row in enumerate(cols):
-        fit = sm.OLS(y, sm.add_constant(X.iloc[:, row - 1])).fit()  # -1: Z's column 0 is the intercept
+        fit = sm.OLS(y, sm.add_constant(X.iloc[:, row - 1])).fit()
         assert np.allclose(beta[i], fit.params.iloc[1:])
         assert np.allclose(t[i], fit.tvalues.iloc[1:])
         assert np.isclose(adj_r2[i], fit.rsquared_adj)
@@ -39,7 +39,7 @@ def test_fit_batch_matches_statsmodels(k):
 def test_fast_search_matches_naive(k):
     """Both searches on every 8th candidate: same counts and the same top models."""
     y, X = load_training_data()
-    X = X.iloc[:, ::8]  # every 8th candidate, so the slow search takes seconds
+    X = X.iloc[:, ::8]
     slow, slow_models = naive_search(y, X, k)
     fast, fast_models, fast_passed = fast_search(y, X, k)
     assert fast_models == slow_models
