@@ -24,6 +24,7 @@ def naive_search(y: pd.Series, x: pd.DataFrame, k:int) -> tuple[list,int]:
     t_crit = stats.t.ppf(0.975, df=len(y) - k - 1)
     results = []
     n_models = 0
+    start = time.perf_counter()
     for group_combo in itertools.combinations(sorted(groups), k):
         for cols in itertools.product(*(groups[g] for g in group_combo)):
             n_models += 1
@@ -59,10 +60,12 @@ def fit_batch(cols: np.ndarray, ZZ, Zy, yy, tss, n) -> tuple:
 
 def model_chunks(groups: dict[str, list[int]], k: int):
     for group_combo in itertools.combinations(sorted(groups), k):
-        grids = np.meshgrid(*(groups[g] for g in group_combo), indexing="ij")
-        models = np.stack([g.ravel() for g in grids], axis=1)
-        for start in range(0, len(models), 100_000):
-            yield models[start : start + 100_000]
+        first, *rest = group_combo
+        for col in groups[first]:
+            grids = np.meshgrid(*(groups[g] for g in rest), indexing="ij")
+            models = np.column_stack([np.full(grids[0].size, col)] + [g.ravel() for g in grids])
+            for start in range(0, len(models), 100_000):
+                yield models[start : start + 100_000]
 
 def fast_search(y: pd.Series, x: pd.DataFrame, k: int, top: int= 1000):
     data = prepare(y,x)
@@ -74,7 +77,10 @@ def fast_search(y: pd.Series, x: pd.DataFrame, k: int, top: int= 1000):
 
     best_adj, best_cols, best_t = np.empty(0), np.empty((0,k), dtype=int), np.empty((0,k))
     n_models = n_passed = 0
-    for cols in model_chunks(groups, k):
+    start = time.perf_counter()
+    for i, cols in enumerate(model_chunks(groups, k)):
+        if i % 2000 == 0 and i:
+            print(f"  {n_models:,} models, {time.perf_counter() - start:.0f}s", flush=True)
         beta, t, adj_r2 = fit_batch(cols, *data)
         ok = (np.sign(beta) == expected[cols]).all(axis=1) & (np.abs(t) > t_crit).all(axis=1)
         n_models += len(cols)

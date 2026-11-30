@@ -1,8 +1,8 @@
 # Decisions
 
-What we chose, why, and the number behind it. Updated after each lesson.
+What we chose, why, and the number behind it. Updated after each step.
 
-## Lesson 1: data (2026-11-28)
+## Step 1: data (2026-11-28)
 
 **Target (Y): charge-off rate on all loans at US commercial banks** (`CORALACBS`, quarterly, from 1985).
 It's the loss measure the Fed's stress test projects, so our scenario results can be compared with the Fed's. It equals net charge-offs × 4 / average loans: a yearly rate, roughly PD × LGD, not a PD. The delinquency rate (`DRALACBS`, loans 30+ days late) is kept as a second check.
@@ -31,7 +31,7 @@ The last quarter is dropped if it has fewer data points than a normal quarter, s
 **Raw data is committed** (downloaded 2026-11-28).
 FRED revises past data, so the raw CSVs are a dated snapshot that keeps results reproducible.
 
-## Lesson 2: candidates and the slow search (2026-11-28)
+## Step 2: candidates and the slow search (2026-11-28)
 
 **Target as a logit:** y = log(p / (1 − p)), with p the charge-off rate as a fraction.
 Converted back, predictions always fall between 0% and 100%, and a shock adds more losses when losses are already high. In the training window y runs from −5.62 to −3.47, which is 0.36% (2006Q1) to 3.02% (2010Q1).
@@ -56,7 +56,7 @@ Best: unemployment now + the prime rate's 4-quarter average from a year earlier,
 **Slow search, triples:** 2,442,500 models in 56 minutes (1.4 ms each), and 354,072 pass the filters.
 Best: unemployment now + the prime rate from a year earlier + VIX's 4-quarter average, adjusted R² 0.834, t 20.1, 10.3 and 8.1. All of the top 10 follow the same pattern: unemployment now, a short-term rate (prime or 3-month) from 2 to 4 quarters earlier, and VIX's 4-quarter average. The best 1,000 of each search are saved in `results/`, so the searches don't have to be rerun.
 
-## Lesson 3: checking the best models (2026-11-28)
+## Step 3: checking the best models (2026-11-28)
 
 **Shortlist: the top 10 models of each size, 20 in all** (`src/macro_pd/validate.py`, results in `results/validation.csv`).
 Each top 10 is one family: the same variables at different lags and forms. Checking 10 shows whether a result holds across the family or only for one member.
@@ -82,15 +82,15 @@ The usual t-stats treat each of the 132 quarters as new information, so at 0.9 c
 - Losses rose from 0.19% (2021Q4) to 0.68% (2024Q3). The model saw the rise coming but about a year late, since it uses the prime rate from a year earlier: it was too low 10 quarters in a row (2022Q4 to 2025Q1). Since 2024Q4 it has been within 0.08 points of the actual rate.
 
 **Champion: the best pair, unemployment now + the prime rate's 4-quarter average from a year earlier. Challenger: the best triple, which adds VIX.**
-VIX improves the fit on 1987–2019 but worsens both test scores. It spiked in 2020Q1 (82.7) and 2025Q2 (52.3) without losses following, as after 1987. Within the pairs, the champion is the one with the best training fit. Their test scores differ mostly through one episode (shorter rate lags caught the 2022 rise sooner; the best scores 14.2% from 2022), and choosing by test score would make the test part of the training. The test made one decision, pairs over triples, so its scores are slightly optimistic. The challenger stays for the scenarios lesson, to show how much the choice of model changes the stress losses.
+VIX improves the fit on 1987–2019 but worsens both test scores. It spiked in 2020Q1 (82.7) and 2025Q2 (52.3) without losses following, as after 1987. Within the pairs, the champion is the one with the best training fit. Their test scores differ mostly through one episode (shorter rate lags caught the 2022 rise sooner; the best scores 14.2% from 2022), and choosing by test score would make the test part of the training. The test made one decision, pairs over triples, so its scores are slightly optimistic. The challenger stays for the scenarios step, to show how much the choice of model changes the stress losses.
 
 **Tried, not adopted:**
 - Last quarter's loss rate as an extra input, the usual fix when errors carry over. It removes most of the carry-over (Durbin–Watson 1.62), but in our pair it takes over unemployment's role: unemployment's coefficient drops to −0.006 (t −0.4). In a pair search with it built in, the best models miss by 31% or more from 2022, against 20%. A model where unemployment barely matters can't turn a stress scenario into losses.
 - Spreads as candidates (Baa − 10-year and 10-year − 3-month). The best spread pair fits worse (adjusted R² 0.70 vs 0.76) and misses by 30–56% from 2022.
 
-**Stable with more data.** Refitted on 1987–2025 without 2020–21 (148 quarters), the champion barely moves: unemployment 0.286 → 0.278, prime rate 0.101 → 0.099, Newey–West t 9.6 and 6.7. The relationship held over four years the model never saw, so the scenarios lesson can use this refit.
+**Stable with more data.** Refitted on 1987–2025 without 2020–21 (148 quarters), the champion barely moves: unemployment 0.286 → 0.278, prime rate 0.101 → 0.099, Newey–West t 9.6 and 6.7. The relationship held over four years the model never saw, so the scenarios step can use this refit.
 
-## Lesson 4: the fast search (2026-11-28)
+## Step 4: the fast search (2026-11-28)
 
 **Same models and filters as the slow search, fitted in batches with numpy** (`fast_search` in `src/macro_pd/search.py`).
 OLS is β = (XᵀX)⁻¹Xᵀy, and every model's XᵀX is a small piece of one 273 × 273 table: ZᵀZ for the intercept and all 272 candidates. That table is computed once. The search cuts out each model's piece, fits 100,000 models per numpy call, and keeps only the best 1,000 as it goes, so memory stays flat (about 330 MB at 4 variables).
@@ -119,8 +119,39 @@ A formula bug breaks every model, so random samples catch it as well as all 119 
 
 Across each top 10, the pairs score 83–85% and 14–20%, against 101–107% and 19–27% for 3 and 4 variables. The extra variables (VIX, then 2-year stock price growth) are market measures that swung in 2020 and 2025 without losses following. Out of 119 million models, the best forecaster has two variables, and the champion stays the best pair.
 
+## Step 5: the Fed's 2026 scenarios (2026-11-30, in progress)
+
+**Inputs: the Fed's final 2026 scenario files** (baseline and severely adverse, 2026Q1–2029Q1), saved in `data/raw` like the FRED files.
+Unemployment, interest rates and VIX are in the same units as ours and are copied in. Stock, house and CRE prices are on a different base (the Fed's stock index is the Dow Jones Total Market, about 67,500; ours is the OECD index, about 205), so the Fed's % change since 2025Q4 is applied to our own index. The Fed's site refuses Python's default user agent, so downloads send `macro-pd`.
+
+**Each of the 30 validated models is refitted on 1987–2025 without 2020–21, then run through both paths.** The loss rate is added up over 2026Q1–2028Q1, the 9 quarters the Fed uses: each quarter's annual rate ÷ 4.
+
+| Models | Baseline | Severe | Severe vs the Fed's 6.9% |
+|---|---|---|---|
+| Pairs (unemployment + a rate) | 1.2–1.3% | 3.9–4.1% | about −41% |
+| + VIX | 1.2–1.3% | 5.6–5.8% | about −16% |
+| + VIX + 2-year stock growth | 1.2–1.3% | 6.8–7.0% | about 0% |
+
+The Fed's 6.9% is its own models' projection for the 32 largest banks (per bank from 0.7% to 20.7%; JPMorgan 6.7%), not a true value: a made-up scenario has none. The severe path is a 2008 replay in size (unemployment 4.5% to 10.0% vs 4.4% to 9.9%; house prices −30% vs −31%; CRE −39% vs −39%; stocks −58% vs −52%).
+
+**2008 replay: every model predicts too little for a crisis of this size.** Fed the real 2008Q3–2010Q3 economy (unemployment 6.0% to 9.9% to 9.5%, the shape of the severe path), the best model of each size misses the real 5.6% loss by:
+
+| How it was trained | Champion pair | Best + VIX | Best + VIX + stocks |
+|---|---|---|---|
+| Only before 2008 (to 2008Q2) | −53% | −30% | −26% |
+| Everything except the 9 quarters | −40% | −29% | −16% |
+| Same, plus 4 quarters dropped on each side | −48% | −37% | −22% |
+| Everything, including 2008 | −29% | −18% | −9% |
+
+Dropping 4 quarters on each side matters: losses are sticky, so the neighbouring quarters leak part of the crisis.
+
+**5 variables: tried, not adopted.** 4,051,002,500 models in 90 minutes (49.6 million pass). Every top-10 model is the 4-variable champion plus inflation or 2-year GDP growth, and adjusted R² rises only from 0.885 to 0.893. They score worse everywhere new data is involved: 104–119% on 2020–26 and 22–39% from 2022, against 104–107% and 19–27% for 4 variables. With Newey–West, the GDP term falls below 1.98 in 3 of the top 10 (smallest t 1.58), and VIF reaches 4.1. Inflation's 2022 surge pushed predictions to 0.50–0.55% while real losses were 0.21–0.33%. The search stops at 4 variables; 6 would mean 99 billion models for even less data per variable.
+
+**Stress champion: the best 4-variable model**, unemployment now + the prime rate a year earlier + 2-year stock growth a year earlier + VIX's 4-quarter average (adjusted R² 0.885, smallest Newey–West t 5.17). It matches the Fed (6.8%) and comes closest to the real 2008 losses in every version of the replay. Its weakness is normal years: from 2022 it misses by 23% against the pair's 20%. For a stress test, the crisis checks weigh more, so the pair stays as the challenger and as the better model for calm years. The search that picked these variables saw 2008, so the replay flatters every model a little.
+
 ## Watch for later
 
+- **Crisis backtest (2008).** Trained only on 1987–2006 and given the real 2007–2012 economy, the champion predicts 3.3% of losses over 2008–2010 against an actual 6.7% (peak 1.43% vs 3.02%). Even a search run only on pre-2007 data catches about two-thirds at best: 1987–2006 held only mild recessions. Expect stress projections on the low side for a crisis worse than anything in the data; the comparison with the Fed's own loss rate will show how far.
 - Shorter rate lags did better from 2022 on (14% vs 20%). One rate-hiking cycle isn't enough to tell whether the rate effect really comes sooner.
-- In recessions the Fed usually cuts rates, and the model links lower past rates to lower losses. Check what that does to the severely adverse projection in the scenarios lesson.
+- In recessions the Fed usually cuts rates, and the model links lower past rates to lower losses. Check what that does to the severely adverse projection in the scenarios step.
 - Version 2: separate models per loan type (credit cards, business loans, commercial real estate, mortgages), as the Fed does. FRED has a charge-off rate for each.

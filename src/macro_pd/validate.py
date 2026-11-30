@@ -50,7 +50,7 @@ if __name__ == "__main__":
     y, x, rate = load_all()
     path = pd.DataFrame({"actual": rate.loc[TEST_START:].dropna()})
     rows = []
-    for k in (2,3,4):
+    for k in (2,3,4,5):
         top = pd.read_csv(RESULTS_DIR / f"fast_k{k}.csv").head(10)
         for i, model in enumerate(top["model"]):
             stats, pred = check_model(model.split(" + "), y, x, rate)
