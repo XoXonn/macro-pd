@@ -119,7 +119,7 @@ A formula bug breaks every model, so random samples catch it as well as all 119 
 
 Across each top 10, the pairs score 83–85% and 14–20%, against 101–107% and 19–27% for 3 and 4 variables. The extra variables (VIX, then 2-year stock price growth) are market measures that swung in 2020 and 2025 without losses following. Out of 119 million models, the best forecaster has two variables, and the champion stays the best pair.
 
-## Step 5: the Fed's 2026 scenarios (2026-11-30, in progress)
+## Step 5: the Fed's 2026 scenarios (2026-11-30 to 2026-12-09, in progress)
 
 **Inputs: the Fed's final 2026 scenario files** (baseline and severely adverse, 2026Q1–2029Q1), saved in `data/raw` like the FRED files.
 Unemployment, interest rates and VIX are in the same units as ours and are copied in. Stock, house and CRE prices are on a different base (the Fed's stock index is the Dow Jones Total Market, about 67,500; ours is the OECD index, about 205), so the Fed's % change since 2025Q4 is applied to our own index. The Fed's site refuses Python's default user agent, so downloads send `macro-pd`.
@@ -134,6 +134,10 @@ Unemployment, interest rates and VIX are in the same units as ours and are copie
 
 The Fed's 6.9% is its own models' projection for the 32 largest banks (per bank from 0.7% to 20.7%; JPMorgan 6.7%), not a true value: a made-up scenario has none. The severe path is a 2008 replay in size (unemployment 4.5% to 10.0% vs 4.4% to 9.9%; house prices −30% vs −31%; CRE −39% vs −39%; stocks −58% vs −52%).
 
+**Why 2020–21 stays out of the refit.** Unemployment hit 13% in 2020Q2 while losses stayed at 0.55%: stimulus, extra unemployment benefits and loan payment pauses kept borrowers paying. Kept in, those quarters teach the model that unemployment matters less. The pair's unemployment coefficient falls from 0.278 to 0.231 and its severe loss from 4.09% to 3.33%. The stress model's severe loss falls from 6.83% to 4.36%, partly because VIX's coefficient also shrinks (0.017 to 0.010) after its 2020 spike. The severe path is a 2008-style recession, not a pandemic with stimulus. The pandemic quarters stay in the out-of-time test.
+
+**What drives the severe projection.** In the stress model's worst quarter (2027Q1) its loss rate is 4.50% a year, against 0.68% in 2025Q4. Roughly, unemployment (4.5% to 9.5%) multiplies losses by 3.4, VIX's 4-quarter average (32 to 68) by 1.9, and 2-year stock growth a year earlier (+28% to −25%) by 1.4. The prime rate a year earlier (7.8% to 5.5%) multiplies them by 0.8: the Fed cuts rates in a recession, and the model links lower past rates to lower losses. A coefficient's size says little on its own. VIX's is only 0.017 per point, but VIX moves 36 points here.
+
 **2008 replay: every model predicts too little for a crisis of this size.** Fed the real 2008Q3–2010Q3 economy (unemployment 6.0% to 9.9% to 9.5%, the shape of the severe path), the best model of each size misses the real 5.6% loss by:
 
 | How it was trained | Champion pair | Best + VIX | Best + VIX + stocks |
@@ -145,6 +149,20 @@ The Fed's 6.9% is its own models' projection for the 32 largest banks (per bank 
 
 Dropping 4 quarters on each side matters: losses are sticky, so the neighbouring quarters leak part of the crisis.
 
+**The replay is in the code** (`replay` in `src/macro_pd/scenarios.py`). `refit` takes the windows to leave out (by default only 2020–21). `replay` trains without 2020–21 and 2007Q3–2011Q3, 131 quarters in all, then predicts 2008Q3–2010Q3 from the real economy. All 30 models are replayed, and `results/scenarios.csv` has each one's replayed loss and miss:
+
+| Variables | Share of the real 5.62% predicted |
+|---|---|
+| 2 | 47–52% |
+| 3 | 58–64% |
+| 4 | 71–81% |
+
+Without 2008, the pair's unemployment coefficient falls from 0.278 to 0.202: a model that hasn't seen a big crisis underrates how bad one gets.
+
+**Why 2008Q3–2010Q3.** The recession officially ran from December 2007 to June 2009, but losses lag. A loan is charged off only after months of missed payments, and unemployment kept rising until late 2009, so losses peaked in 2010Q1 (3.02%). The window starts with unemployment at 6.0% and rising, the shape of the severe path. The worst 9 quarters on record, 2009Q1–2011Q1 (5.81%), start with unemployment already at 8.3%.
+
+**Dropped: comparing the severe projection with the worst 9 quarters** (the `vs_2008_pct` column). It set losses projected for 2026–28 against real losses from 2009–11, a size check rather than a test, and its 5.81% sat next to the replay's 5.62% as a second "2008" number. The replay answers the question directly, with the same quarters on both sides.
+
 **5 variables: tried, not adopted.** 4,051,002,500 models in 90 minutes (49.6 million pass). Every top-10 model is the 4-variable champion plus inflation or 2-year GDP growth, and adjusted R² rises only from 0.885 to 0.893. They score worse everywhere new data is involved: 104–119% on 2020–26 and 22–39% from 2022, against 104–107% and 19–27% for 4 variables. With Newey–West, the GDP term falls below 1.98 in 3 of the top 10 (smallest t 1.58), and VIF reaches 4.1. Inflation's 2022 surge pushed predictions to 0.50–0.55% while real losses were 0.21–0.33%. The search stops at 4 variables; 6 would mean 99 billion models for even less data per variable.
 
 **Stress champion: the best 4-variable model**, unemployment now + the prime rate a year earlier + 2-year stock growth a year earlier + VIX's 4-quarter average (adjusted R² 0.885, smallest Newey–West t 5.17). It matches the Fed (6.8%) and comes closest to the real 2008 losses in every version of the replay. Its weakness is normal years: from 2022 it misses by 23% against the pair's 20%. For a stress test, the crisis checks weigh more, so the pair stays as the challenger and as the better model for calm years. The search that picked these variables saw 2008, so the replay flatters every model a little.
@@ -153,5 +171,4 @@ Dropping 4 quarters on each side matters: losses are sticky, so the neighbouring
 
 - **Crisis backtest (2008).** Trained only on 1987–2006 and given the real 2007–2012 economy, the champion predicts 3.3% of losses over 2008–2010 against an actual 6.7% (peak 1.43% vs 3.02%). Even a search run only on pre-2007 data catches about two-thirds at best: 1987–2006 held only mild recessions. Expect stress projections on the low side for a crisis worse than anything in the data; the comparison with the Fed's own loss rate will show how far.
 - Shorter rate lags did better from 2022 on (14% vs 20%). One rate-hiking cycle isn't enough to tell whether the rate effect really comes sooner.
-- In recessions the Fed usually cuts rates, and the model links lower past rates to lower losses. Check what that does to the severely adverse projection in the scenarios step.
 - Version 2: separate models per loan type (credit cards, business loans, commercial real estate, mortgages), as the Fed does. FRED has a charge-off rate for each.

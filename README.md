@@ -29,7 +29,7 @@ The severe scenario is about as harsh as 2008: unemployment rises from 4.5% to 1
 | 2. Features | `src/macro_pd/features.py` | The target is the logit of the charge-off rate on all loans at US commercial banks (`CORALACBS`). The candidates are 272 versions of the 16 US variables in the Fed's scenarios: levels, changes, growth rates and 4-quarter averages, lagged 0 to 4 quarters, in 12 groups. |
 | 3. Search | `src/macro_pd/search.py` | Fits every model with 2 to 5 candidates, one per group, on 1987–2019. Keeps those with the expected signs and every \|t\| above 1.98, ranked by adjusted R². |
 | 4. Validation | `src/macro_pd/validate.py` | VIF, Breusch–Pagan, Durbin–Watson, Jarque–Bera, Newey–West t-statistics, and an out-of-time test on 2020–2026. |
-| 5. Scenarios | `src/macro_pd/scenarios.py` | Refits each model on 1987–2025, joins the Fed's scenario paths to real history, and adds up the projected losses over 9 quarters. |
+| 5. Scenarios | `src/macro_pd/scenarios.py` | Refits each model on 1987–2025 without 2020–21, joins the Fed's scenario paths to real history, and adds up the projected losses over 9 quarters. Then replays 2008: trains without 2007Q3–2011Q3 and predicts 2008Q3–2010Q3 from the real economy. |
 
 ### The fast search
 
@@ -67,7 +67,7 @@ uv sync
 uv run python -m macro_pd.data        # download and build the quarterly table
 uv run python -m macro_pd.search 3    # fast search with 3 variables (add --naive for statsmodels)
 uv run python -m macro_pd.validate    # tests and the out-of-time check
-uv run python -m macro_pd.scenarios   # the Fed's 2026 scenarios
+uv run python -m macro_pd.scenarios   # the Fed's 2026 scenarios and the 2008 replay
 uv run pytest
 ```
 
@@ -76,7 +76,6 @@ Raw data is committed in `data/raw` as a dated snapshot (FRED revises past value
 ## Next
 
 - Weight the two scenarios by probability into one expected loss, as CECL and IFRS 9 require.
-- Add the 2008 replay to the code.
 - Version 2: separate models for credit cards, mortgages, commercial real estate and business loans.
 
 ## Data

@@ -17,6 +17,9 @@ FED_FILES = {
 
 JUMP_OFF = "2025-10-01"
 PANDEMIC = ("2020-01-01", "2021-10-01")
+CRISIS = ("2008-07-01", "2010-07-01")
+BUFFER = ("2007-07-01", "2011-07-01")
+
 FED_LOSS_RATE = 6.9
 
 SAME_UNITS = {
@@ -54,10 +57,11 @@ def with_scenario(history: pd.DataFrame, name: str) -> pd.DataFrame:
         future[col] = history.loc[JUMP_OFF, col] * path[fed_col] / jump[fed_col]
     return pd.concat([history.loc[:JUMP_OFF], future])
 
-def refit(cols: list[str], history: pd.DataFrame):
+def refit(cols: list[str], history: pd.DataFrame, drop=(PANDEMIC,)): 
     y, x = make_target(history), make_candidates(history)
     train = y.loc["1987-01-01":JUMP_OFF].index
-    train = train[(train < PANDEMIC[0]) | (train > PANDEMIC[1])]
+    for start, end in drop:
+        train = train[(train < start) | (train > end)]
     return sm.OLS(y.loc[train], sm.add_constant(x.loc[train, cols])).fit()
 
 def project(cols: list[str], history: pd.DataFrame) -> pd.DataFrame:
@@ -71,6 +75,11 @@ def project(cols: list[str], history: pd.DataFrame) -> pd.DataFrame:
 def nine_quarter_loss(rates: pd.Series) -> float:
     return rates.loc["2026-01-01":"2028-01-01"].sum() / 4
 
+def replay(cols: list[str], history: pd.DataFrame) -> float:
+    fit = refit(cols, history, drop=(PANDEMIC, BUFFER))
+    x = make_candidates(history).loc[CRISIS[0]:CRISIS[1], cols]
+    return to_rate(fit.params["const"] + x @ fit.params[cols]).sum() / 4
+
 
 
 if __name__ == "__main__":
@@ -79,15 +88,16 @@ if __name__ == "__main__":
     models = models[models["k"] <= 4]
     rows = []
     for k, model in zip(models["k"], models["models"]):
-        rates = project(model.split(" + "), history)
+        cols = model.split(" + ")
+        rates = project(cols, history)
         if not rows:
             print(rates.round(2))
         loss = {name: nine_quarter_loss(rates[name]) for name in rates}
-        rows.append({"k": k, **loss, "model": model})
+        rows.append({"k": k, **loss, "replay": replay(cols, history), "model": model})
     table = pd.DataFrame(rows)
-    crisis = history["chargeoff_rate"].rolling(9).sum().max() / 4
+    actual = history["chargeoff_rate"].loc[CRISIS[0]:CRISIS[1]].sum() / 4
     table["vs_fed_pct"] = (table["severe"] / FED_LOSS_RATE - 1) * 100
-    table["vs_2008_pct"] = (table["severe"] / crisis - 1) * 100
+    table["replay_miss_pct"] = (table["replay"] / actual - 1) * 100
     table.to_csv(RESULTS_DIR / "scenarios.csv", index=False)
     print(table.round(2).to_string())
-    print(f"Fed, severe, 32 big banks: {FED_LOSS_RATE}% | real 2008 crisis, all banks: {crisis:.1f}%")
+    print(f"Fed, severe, 32 big banks: {FED_LOSS_RATE}% | real loss 2008Q3-2010Q3: {actual:.2f}%")
