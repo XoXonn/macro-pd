@@ -119,7 +119,7 @@ A formula bug breaks every model, so random samples catch it as well as all 119 
 
 Across each top 10, the pairs score 83–85% and 14–20%, against 101–107% and 19–27% for 3 and 4 variables. The extra variables (VIX, then 2-year stock price growth) are market measures that swung in 2020 and 2025 without losses following. Out of 119 million models, the best forecaster has two variables, and the champion stays the best pair.
 
-## Step 5: the Fed's 2026 scenarios (2026-11-30 to 2026-12-09, in progress)
+## Step 5: the Fed's 2026 scenarios (2026-11-30 to 2026-12-10)
 
 **Inputs: the Fed's final 2026 scenario files** (baseline and severely adverse, 2026Q1–2029Q1), saved in `data/raw` like the FRED files.
 Unemployment, interest rates and VIX are in the same units as ours and are copied in. Stock, house and CRE prices are on a different base (the Fed's stock index is the Dow Jones Total Market, about 67,500; ours is the OECD index, about 205), so the Fed's % change since 2025Q4 is applied to our own index. The Fed's site refuses Python's default user agent, so downloads send `macro-pd`.
@@ -167,8 +167,32 @@ Without 2008, the pair's unemployment coefficient falls from 0.278 to 0.202: a m
 
 **Stress champion: the best 4-variable model**, unemployment now + the prime rate a year earlier + 2-year stock growth a year earlier + VIX's 4-quarter average (adjusted R² 0.885, smallest Newey–West t 5.17). It matches the Fed (6.8%) and comes closest to the real 2008 losses in every version of the replay. Its weakness is normal years: from 2022 it misses by 23% against the pair's 20%. For a stress test, the crisis checks weigh more, so the pair stays as the challenger and as the better model for calm years. The search that picked these variables saw 2008, so the replay flatters every model a little.
 
+**Expected loss: the two scenarios weighted by probability** (CECL and IFRS 9; `expected_loss` in `src/macro_pd/scenarios.py`). A reserve covers the losses a bank expects, so each scenario's 9-quarter loss is weighted by how likely it is. IFRS 9 asks for an unbiased, probability-weighted amount, so the weight is a best guess of the odds, not a safety margin. The severe case gets 5%: our data hold one crisis of this size in about 40 years, roughly a 5% chance that one starts within 9 quarters. 10% is shown as a cautious alternative.
+
+| Variables | Baseline | Severe | Expected, 5% severe | Expected, 10% severe |
+|---|---|---|---|---|
+| 2 | 1.21–1.34% | 3.87–4.09% | 1.35–1.48% | 1.48–1.61% |
+| 3 | 1.20–1.32% | 5.60–5.83% | 1.43–1.54% | 1.66–1.75% |
+| 4 | 1.16–1.29% | 6.81–6.95% | 1.45–1.57% | 1.74–1.84% |
+
+The stress model expects 1.50% at 5% and 1.78% at 10%, against 1.22% in the baseline alone: a 1-in-10 chance of the severe case adds almost half. At 5% the three model sizes nearly agree. The choice of model matters more as the weight rises.
+
+**Weight the losses, not the economy.** Running one blended economy (for example 95% baseline + 5% severe) through the model gives less:
+
+| Model | Severe weight | Losses weighted | Economy blended | Blended is lower by |
+|---|---|---|---|---|
+| Pair | 5% | 1.48% | 1.41% | 5% |
+| Pair | 10% | 1.61% | 1.49% | 7% |
+| Stress model | 5% | 1.50% | 1.32% | 12% |
+| Stress model | 10% | 1.78% | 1.43% | 20% |
+
+The model is a straight line in the logit, so blending the economy blends the logits. That gives roughly a weighted geometric mean of the two losses (for the stress model at 10%, 1.22^0.9 × 6.83^0.1 ≈ 1.45), which is always below the weighted average. The gap grows with the distance between the two scenarios, so it is largest for the stress model. This is why IFRS 9 practice runs several scenarios and weights their losses: when losses respond non-linearly, one central scenario understates them. The check is `average_economy` in `scenarios.py`.
+
+**The stress model is pinned by name** (`STRESS_MODEL`). It was chosen by judgment, from the Fed comparison and the 2008 replay, so a rerun shouldn't swap it silently. If another model of the same size moves to first place, the run prints a note. If the pinned model drops out of the top 10, the run stops with an error.
+
 ## Watch for later
 
 - **Crisis backtest (2008).** Trained only on 1987–2006 and given the real 2007–2012 economy, the champion predicts 3.3% of losses over 2008–2010 against an actual 6.7% (peak 1.43% vs 3.02%). Even a search run only on pre-2007 data catches about two-thirds at best: 1987–2006 held only mild recessions. Expect stress projections on the low side for a crisis worse than anything in the data; the comparison with the Fed's own loss rate will show how far.
 - Shorter rate lags did better from 2022 on (14% vs 20%). One rate-hiking cycle isn't enough to tell whether the rate effect really comes sooner.
+- **Horizon.** The expected loss uses the Fed's 9 quarters. A CECL reserve covers each loan's remaining life, and IFRS 9 uses the next 12 months for loans whose risk hasn't risen much, so the numbers here are a simplification.
 - Version 2: separate models per loan type (credit cards, business loans, commercial real estate, mortgages), as the Fed does. FRED has a charge-off rate for each.

@@ -21,6 +21,8 @@ CRISIS = ("2008-07-01", "2010-07-01")
 BUFFER = ("2007-07-01", "2011-07-01")
 
 FED_LOSS_RATE = 6.9
+SEVERE_WEIGHTS = (0.05, 0.10)
+STRESS_MODEL = "unemployment.lvl.lag0 + prime_rate.lvl.lag4 + stock_prices.g8.lag4 + vix.ma4.lag0"
 
 SAME_UNITS = {
     "Unemployment rate": "unemployment",
@@ -80,6 +82,16 @@ def replay(cols: list[str], history: pd.DataFrame) -> float:
     x = make_candidates(history).loc[CRISIS[0]:CRISIS[1], cols]
     return to_rate(fit.params["const"] + x @ fit.params[cols]).sum() / 4
 
+def expected_loss(baseline, severe, w: float):
+    return baseline * (1 - w) + severe * w
+
+def average_economy(cols: list[str], history: pd.DataFrame, w: float) -> float:
+    fit = refit(cols, history)
+    mixed = (1 - w) * with_scenario(history, "baseline") + w * with_scenario(history, "severe")
+    x = make_candidates(mixed).loc["2026-01-01":, cols]
+    return nine_quarter_loss(to_rate(fit.params["const"] + x @ fit.params[cols]))
+
+
 
 
 if __name__ == "__main__":
@@ -98,6 +110,17 @@ if __name__ == "__main__":
     actual = history["chargeoff_rate"].loc[CRISIS[0]:CRISIS[1]].sum() / 4
     table["vs_fed_pct"] = (table["severe"] / FED_LOSS_RATE - 1) * 100
     table["replay_miss_pct"] = (table["replay"] / actual - 1) * 100
+    for w in SEVERE_WEIGHTS:
+        table[f"expected_{round(w * 100)}pct"] = expected_loss(table["baseline"], table["severe"], w)
     table.to_csv(RESULTS_DIR / "scenarios.csv", index=False)
     print(table.round(2).to_string())
-    print(f"Fed, severe, 32 big banks: {FED_LOSS_RATE}% | real loss 2008Q3-2010Q3: {actual:.2f}%")
+
+    best = table.set_index("model").loc[STRESS_MODEL]
+    top = table.loc[table["k"] == best["k"], "model"].iloc[0]
+    if top != STRESS_MODEL:
+        print(f"\nNote: the top {best['k']:.0f}-variable model is now {top}. Review STRESS_MODEL.")
+    print(f"\nStress model: {STRESS_MODEL}")
+    print(f"Severe scenario, 9 quarters: Fed {FED_LOSS_RATE}% (32 big banks) | ours {best['severe']:.2f}% (all banks)")
+    print(f"2008 crisis, 2008Q3-2010Q3: real {actual:.2f}% | ours {best['replay']:.2f}%")
+    for w in SEVERE_WEIGHTS:
+        print(f"Expected loss, {w:.0%} chance of severe: {best[f'expected_{round(w * 100)}pct']:.2f}%")
